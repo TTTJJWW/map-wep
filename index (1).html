@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>감염병 종합 통계 및 예측 대시보드</title>
+  
+  <!-- Leaflet.js (Map Library) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  
+  <!-- Chart.js (Graph Library) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    :root {
+      --bg-primary: #f8fafc;
+      --bg-surface: #ffffff;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --border-color: #e2e8f0;
+      --brand-primary: #2563eb;
+      --brand-hover: #1d4ed8;
+      --status-safe: #10b981;
+      --status-caution: #f59e0b;
+      --status-warning: #f97316;
+      --status-danger: #ef4444;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background-color: var(--bg-primary);
+      color: var(--text-primary);
+      line-height: 1.5;
+    }
+
+    /* Top Navigation Toolbar */
+    .toolbar {
+      background-color: #0f172a;
+      color: #ffffff;
+      padding: 0.75rem 2rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    }
+
+    .brand-title {
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .nav-tabs {
+      display: flex;
+      gap: 0.5rem;
+    }
+
+    .nav-btn {
+      background: transparent;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: #94a3b8;
+      padding: 0.5rem 1rem;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .nav-btn:hover {
+      color: #ffffff;
+      background-color: rgba(255, 255, 255, 0.05);
+    }
+
+    .nav-btn.active {
+      background-color: var(--brand-primary);
+      color: #ffffff;
+      border-color: var(--brand-primary);
+    }
+
+    .filter-section {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    select, input {
+      padding: 0.4rem 0.8rem;
+      font-size: 0.9rem;
+      border-radius: 6px;
+      border: 1px solid var(--border-color);
+      background-color: var(--bg-surface);
+      color: var(--text-primary);
+    }
+
+    /* Main Container Layout */
+    .container {
+      max-width: 1440px;
+      margin: 1.5rem auto;
+      padding: 0 1.5rem;
+    }
+
+    .tab-content {
+      display: none;
+    }
+
+    .tab-content.active {
+      display: block;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.5rem;
+    }
+
+    @media (max-width: 1024px) {
+      .grid-2 {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 1.25rem;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 1rem;
+      padding-bottom: 0.75rem;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .card-title {
+      font-size: 1.05rem;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    /* Map Styling */
+    #map {
+      height: 560px;
+      border-radius: 6px;
+      z-index: 1;
+    }
+
+    /* Stats Indicator Cards */
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .stat-card {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+    }
+
+    .stat-label {
+      font-size: 0.8rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+      margin-bottom: 0.25rem;
+    }
+
+    .stat-value {
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .stat-sub {
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      margin-top: 0.25rem;
+    }
+
+    /* Badges & Status */
+    .badge {
+      display: inline-block;
+      padding: 0.2rem 0.5rem;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: #ffffff;
+    }
+    .badge-safe { background-color: var(--status-safe); }
+    .badge-caution { background-color: var(--status-caution); }
+    .badge-warning { background-color: var(--status-warning); }
+    .badge-danger { background-color: var(--status-danger); }
+
+    .chart-container {
+      position: relative;
+      height: 300px;
+      width: 100%;
+    }
+
+    .legend-container {
+      display: flex;
+      gap: 1rem;
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+
+    .color-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+
+    /* SIR Model Parameters Box */
+    .param-box {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1rem;
+      background: #f1f5f9;
+      padding: 1rem;
+      border-radius: 6px;
+      margin-bottom: 1rem;
+    }
+
+    .param-group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+
+    .param-group label {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .btn-submit {
+      background-color: var(--brand-primary);
+      color: white;
+      border: none;
+      padding: 0.5rem 1rem;
+      border-radius: 6px;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: auto;
+    }
+    .btn-submit:hover {
+      background-color: var(--brand-hover);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Navigation Toolbar -->
+  <header class="toolbar">
+    <div class="brand-title">감염병 데이터 분석 대시보드</div>
+    
+    <nav class="nav-tabs">
+      <button class="nav-btn active" onclick="switchTab('mapTab', this)">지역별 유행 지도</button>
+      <button class="nav-btn" onclick="switchTab('trendTab', this)">연도별 추이 분석</button>
+      <button class="nav-btn" onclick="switchTab('predictTab', this)">SIR 예측 수학 모델</button>
+    </nav>
+
+    <div class="filter-section">
+      <select id="diseaseSelect" onchange="loadDashboardData()">
+        <option value="covid">코로나19 (COVID-19)</option>
+        <option value="flu" selected>인플루엔자 (독감)</option>
+      </select>
+
+      <select id="yearSelect" onchange="loadDashboardData()">
+        <option value="2026" selected>2026년</option>
+        <option value="2025">2025년</option>
+        <option value="2024">2024년</option>
+        <option value="2023">2023년</option>
+      </select>
+    </div>
+  </header>
+
+  <main class="container">
+    
+    <!-- TAB 1: 지도 중심 뷰 -->
+    <div id="mapTab" class="tab-content active">
+      <div class="stats-row">
+        <div class="stat-card">
+          <div class="stat-label">전국 평균 발생률</div>
+          <div class="stat-value" id="avgVal">0.0</div>
+          <div class="stat-sub">인구 1,000명당 발생지수</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">최고 유행 지역</div>
+          <div class="stat-value" id="maxRegionName">-</div>
+          <div class="stat-sub" id="maxRegionVal">0.0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">전국 위험 단계</div>
+          <div class="stat-value" id="riskLevelBadge">-</div>
+          <div class="stat-sub">지역별 종합 가중치 반영</div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">지역별 유행 지도</span>
+            <div class="legend-container">
+              <div class="legend-item"><div class="color-dot" style="background:var(--status-safe)"></div>안전</div>
+              <div class="legend-item"><div class="color-dot" style="background:var(--status-caution)"></div>주의</div>
+              <div class="legend-item"><div class="color-dot" style="background:var(--status-warning)"></div>경고</div>
+              <div class="legend-item"><div class="color-dot" style="background:var(--status-danger)"></div>위험</div>
+            </div>
+          </div>
+          <div id="map"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">시·도별 발생지수 비교</span>
+          </div>
+          <div class="chart-container" style="height: 500px;">
+            <canvas id="regionBarChart"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: 연도별 추이 뷰 -->
+    <div id="trendTab" class="tab-content">
+      <div class="card" style="margin-bottom: 1.5rem;">
+        <div class="card-header">
+          <span class="card-title">월별 유행 추이 비교 (2023 - 2026)</span>
+        </div>
+        <div class="chart-container" style="height: 380px;">
+          <canvas id="multiYearLineChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: SIR 수학적 예측 모델 -->
+    <div id="predictTab" class="tab-content">
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">SIR (Susceptible-Infectious-Recovered) 확산 수학적 모델</span>
+        </div>
+        <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 1rem;">
+          미분방정식 모형 기반의 감염병 예측 시뮬레이션입니다. 전파율(Beta)과 회복률(Gamma) 매개변수에 따른 향후 30일간의 감염자 수 변화를 계산합니다.
+        </p>
+        
+        <div class="param-box">
+          <div class="param-group">
+            <label>감염 전파율 (Beta, β)</label>
+            <input type="number" id="betaInput" value="0.35" step="0.01" min="0" max="1">
+          </div>
+          <div class="param-group">
+            <label>격리/회복률 (Gamma, γ)</label>
+            <input type="number" id="gammaInput" value="0.10" step="0.01" min="0" max="1">
+          </div>
+          <div class="param-group">
+            <label>초기 감염자 수 (I0)</label>
+            <input type="number" id="initInfectedInput" value="100">
+          </div>
+          <button class="btn-submit" onclick="runSirSimulation()" style="grid-column: span 3;">시뮬레이션 실행</button>
+        </div>
+
+        <div class="chart-container" style="height: 380px;">
+          <canvas id="sirChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <script>
+    /* =========================================================================
+       보건복지부 / 공공데이터포털 OpenAPI 인증키 수신 및 처리 준비부
+       ========================================================================= */
+    const CORONA_API_KEY = "YOUR_MOHW_OPENAPI_KEY_HERE"; // 발급받으신 인증키 입력 공간
+    
+    async function fetchCoronaData(year) {
+      if (!CORONA_API_KEY || CORONA_API_KEY === "YOUR_MOHW_OPENAPI_KEY_HERE") {
+        console.log("OpenAPI 키가 설정되지 않아 샘플 보건데이터를 활용합니다.");
+        return null; // Key가 없을 때는 시뮬레이션 데이터로 자동 폴백
+      }
+      
+      try {
+        // 공공데이터포털 코로나19 시도별 발생현황 API 호출 가이드예시 구조
+        const endpoint = `https://apis.data.go.kr/1352000/ODMS_COVID_04/callCovid04Api?serviceKey=${CORONA_API_KEY}&pageNo=1&numOfRows=100&apiType=JSON`;
+        const response = await fetch(endpoint);
+        const data = await response.json();
+        return parseCoronaApiData(data);
+      } catch (error) {
+        console.warn("API 연동 중 오류 발생:", error);
+        return null;
+      }
+    }
+
+    function parseCoronaApiData(apiResponse) {
+      // API 응답 데이터를 앱 포맷에 알맞게 변환하는 로직
+      return null; 
+    }
+
+    /* =========================================================================
+       시뮬레이션 및 프론트엔드 제어 로직
+       ========================================================================= */
+    const regionCoords = {
+      '서울': [37.5665, 126.9780], '경기': [37.4138, 127.5183], '인천': [37.4563, 126.7052],
+      '강원': [37.8228, 128.1555], '충북': [36.6357, 127.4912], '충남': [36.5184, 126.8000],
+      '대전': [36.3504, 127.3845], '경북': [36.5760, 128.5056], '경남': [35.2383, 128.6922],
+      '대구': [35.8714, 128.6014], '울산': [35.5384, 129.3114], '부산': [35.1796, 129.0756],
+      '전북': [35.7175, 127.1530], '전남': [34.8161, 126.4629], '광주': [35.1595, 126.8526], '제주': [33.4996, 126.5312]
+    };
+
+    const dataset = {
+      flu: {
+        '2026': { '서울': 32.4, '경기': 28.1, '인천': 25.4, '강원': 18.2, '충북': 15.6, '충남': 21.0, '대전': 22.8, '경북': 14.5, '경남': 19.3, '대구': 38.6, '울산': 20.1, '부산': 31.0, '전북': 12.4, '전남': 11.2, '광주': 16.8, '제주': 9.5 },
+        '2025': { '서울': 24.5, '경기': 22.0, '인천': 19.8, '강원': 12.1, '충북': 11.4, '충남': 14.2, '대전': 16.0, '경북': 10.2, '경남': 13.5, '대구': 28.4, '울산': 15.2, '부산': 22.1, '전북': 9.8, '전남': 8.5, '광주': 12.0, '제주': 7.2 },
+        '2024': { '서울': 18.2, '경기': 16.5, '인천': 14.1, '강원': 9.5, '충북': 8.2, '충남': 10.1, '대전': 12.4, '경북': 7.8, '경남': 9.9, '대구': 21.0, '울산': 11.3, '부산': 16.8, '전북': 7.1, '전남': 6.0, '광주': 9.1, '제주': 5.4 },
+        '2023': { '서울': 45.2, '경기': 41.0, '인천': 38.5, '강원': 22.1, '충북': 20.4, '충남': 28.9, '대전': 31.2, '경북': 19.8, '경남': 25.4, '대구': 52.1, '울산': 29.0, '부산': 43.6, '전북': 16.2, '전남': 14.5, '광주': 22.0, '제주': 12.8 }
+      },
+      covid: {
+        '2026': { '서울': 12.1, '경기': 11.4, '인천': 9.8, '강원': 6.2, '충북': 5.5, '충남': 7.0, '대전': 8.1, '경북': 5.0, '경남': 6.5, '대구': 14.2, '울산': 7.3, '부산': 10.5, '전북': 4.8, '전남': 4.1, '광주': 6.0, '제주': 3.2 },
+        '2025': { '서울': 18.5, '경기': 16.2, '인천': 14.0, '강원': 9.0, '충북': 8.1, '충남': 10.5, '대전': 11.8, '경북': 7.2, '경남': 9.1, '대구': 20.4, '울산': 10.2, '부산': 15.1, '전북': 6.5, '전남': 5.8, '광주': 8.5, '제주': 4.8 },
+        '2024': { '서울': 28.4, '경기': 25.0, '인천': 21.2, '강원': 14.1, '충북': 12.5, '충남': 16.2, '대전': 18.0, '경북': 11.0, '경남': 14.0, '대구': 31.5, '울산': 15.8, '부산': 23.0, '전북': 10.1, '전남': 9.0, '광주': 13.2, '제주': 7.5 },
+        '2023': { '서울': 62.0, '경기': 58.5, '인천': 51.0, '강원': 31.2, '충북': 28.0, '충남': 38.5, '대전': 42.1, '경북': 26.5, '경남': 33.0, '대구': 71.0, '울산': 36.2, '부산': 54.0, '전북': 22.0, '전남': 19.5, '광주': 30.1, '제주': 17.5 }
+      }
+    };
+
+    let map, markersLayer;
+    let regionBarChart, multiYearLineChart, sirChart;
+
+    function getRiskInfo(val) {
+      if (val >= 35) return { text: '위험', color: '#ef4444', badge: 'badge-danger' };
+      if (val >= 25) return { text: '경고', color: '#f97316', badge: 'badge-warning' };
+      if (val >= 15) return { text: '주의', color: '#f59e0b', badge: 'badge-caution' };
+      return { text: '안전', color: '#10b981', badge: 'badge-safe' };
+    }
+
+    function switchTab(tabId, btnElement) {
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+      document.querySelectorAll('.nav-btn').forEach(el => el.classList.remove('active'));
+      
+      document.getElementById(tabId).classList.add('active');
+      btnElement.classList.add('active');
+
+      if (tabId === 'mapTab' && map) {
+        setTimeout(() => map.invalidateSize(), 100);
+      }
+      if (tabId === 'predictTab') {
+        runSirSimulation();
+      }
+    }
+
+    function initMap() {
+      map = L.map('map').setView([36.2, 127.8], 7);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors'
+      }).addTo(map);
+      markersLayer = L.layerGroup().addTo(map);
+    }
+
+    function initCharts() {
+      // Region Bar Chart
+      const ctxBar = document.getElementById('regionBarChart').getContext('2d');
+      regionBarChart = new Chart(ctxBar, {
+        type: 'bar',
+        data: { labels: [], datasets: [{ data: [], backgroundColor: [] }] },
+        options: {
+          indexAxis: 'y',
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } }
+        }
+      });
+
+      // Multi-Year Line Chart
+      const ctxLine = document.getElementById('multiYearLineChart').getContext('2d');
+      multiYearLineChart = new Chart(ctxLine, {
+        type: 'line',
+        data: {
+          labels: ['1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월', '9월', '10월', '11월', '12월'],
+          datasets: []
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'top' } }
+        }
+      });
+    }
+
+    async function loadDashboardData() {
+      const disease = document.getElementById('diseaseSelect').value;
+      const year = document.getElementById('yearSelect').value;
+
+      let currentYearData = await fetchCoronaData(year);
+      if (!currentYearData) {
+        currentYearData = dataset[disease][year];
+      }
+
+      // Update Map & Stats
+      markersLayer.clearLayers();
+      let totalVal = 0;
+      let maxRegion = '';
+      let maxVal = -1;
+
+      const labels = Object.keys(currentYearData);
+      const values = [];
+      const colors = [];
+
+      labels.forEach(name => {
+        const val = currentYearData[name];
+        totalVal += val;
+        values.push(val);
+
+        if (val > maxVal) {
+          maxVal = val;
+          maxRegion = name;
+        }
+
+        const risk = getRiskInfo(val);
+        colors.push(risk.color);
+
+        const coords = regionCoords[name];
+        if (coords) {
+          const marker = L.circleMarker(coords, {
+            radius: Math.max(10, val * 0.5),
+            fillColor: risk.color,
+            color: '#ffffff',
+            weight: 2,
+            fillOpacity: 0.85
+          });
+
+          marker.bindPopup(`
+            <div style="text-align:center; padding: 4px;">
+              <strong style="font-size:1rem; color:#0f172a;">${name}</strong>
+              <div style="margin: 4px 0; font-size:0.85rem;">발생지수: <b>${val}</b></div>
+              <span class="badge ${risk.badge}">${risk.text}</span>
+            </div>
+          `);
+          markersLayer.addLayer(marker);
+        }
+      });
+
+      const avg = (totalVal / labels.length).toFixed(1);
+      document.getElementById('avgVal').innerText = avg;
+      document.getElementById('maxRegionName').innerText = maxRegion;
+      document.getElementById('maxRegionVal').innerText = `지수: ${maxVal}`;
+      
+      const overallRisk = getRiskInfo(avg);
+      document.getElementById('riskLevelBadge').innerHTML = `<span class="badge ${overallRisk.badge}">${overallRisk.text}</span>`;
+
+      // Update Region Bar Chart
+      regionBarChart.data.labels = labels;
+      regionBarChart.data.datasets[0].data = values;
+      regionBarChart.data.datasets[0].backgroundColor = colors;
+      regionBarChart.update();
+
+      // Update Trend Chart
+      updateTrendChart(disease);
+    }
+
+    function updateTrendChart(disease) {
+      const years = ['2023', '2024', '2025', '2026'];
+      const yearColors = { '2023': '#94a3b8', '2024': '#60a5fa', '2025': '#3b82f6', '2026': '#1d4ed8' };
+      
+      multiYearLineChart.data.datasets = years.map(y => {
+        const baseData = Object.values(dataset[disease][y]).reduce((a, b) => a + b, 0) / 16;
+        const monthly = [1.4, 1.2, 0.9, 0.5, 0.3, 0.2, 0.15, 0.1, 0.25, 0.6, 1.1, 1.6].map(m => +(baseData * m).toFixed(1));
+        return {
+          label: `${y}년`,
+          data: monthly,
+          borderColor: yearColors[y],
+          borderWidth: y === '2026' ? 3 : 1.5,
+          tension: 0.3,
+          fill: false
+        };
+      });
+      multiYearLineChart.update();
+    }
+
+    /* SIR Differential Math Prediction Model */
+    function runSirSimulation() {
+      const beta = parseFloat(document.getElementById('betaInput').value);
+      const gamma = parseFloat(document.getElementById('gammaInput').value);
+      const I0 = parseFloat(document.getElementById('initInfectedInput').value);
+      const N = 10000; // 전체 모집단 수 설정
+      
+      let S = N - I0;
+      let I = I0;
+      let R = 0;
+
+      const labels = [];
+      const dataS = [], dataI = [], dataR = [];
+
+      for (let day = 0; day <= 30; day++) {
+        labels.push(`${day}일후`);
+        dataS.push(Math.round(S));
+        dataI.push(Math.round(I));
+        dataR.push(Math.round(R));
+
+        // Differential Equations (Euler's Method)
+        const dS = - (beta * S * I) / N;
+        const dI = (beta * S * I) / N - gamma * I;
+        const dR = gamma * I;
+
+        S += dS;
+        I += dI;
+        R += dR;
+      }
+
+      if (sirChart) sirChart.destroy();
+
+      const ctxSir = document.getElementById('sirChart').getContext('2d');
+      sirChart = new Chart(ctxSir, {
+        type: 'line',
+        data: {
+          labels: labels,
+          datasets: [
+            { label: '감염 가능 (S)', data: dataS, borderColor: '#3b82f6', fill: false },
+            { label: '현재 감염자 (I)', data: dataI, borderColor: '#ef4444', fill: false, borderWidth: 3 },
+            { label: '회복/격리 (R)', data: dataR, borderColor: '#10b981', fill: false }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'top' } }
+        }
+      });
+    }
+
+    window.onload = () => {
+      initMap();
+      initCharts();
+      loadDashboardData();
+    };
+  </script>
+</body>
+</html>
