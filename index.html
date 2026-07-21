@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>전국 감기·독감 유행 지도 & 통계 대시보드</title>
+  
+  <!-- Leaflet.js (Map Library) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  
+  <!-- Chart.js (Graph Library) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background-color: #f4f6f9;
+      color: #333;
+    }
+    header {
+      background-color: #1e293b;
+      color: #ffffff;
+      padding: 1rem 2rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    }
+    header h1 {
+      font-size: 1.4rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .filter-group {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    select {
+      padding: 0.5rem 1rem;
+      font-size: 1rem;
+      border-radius: 6px;
+      border: 1px solid #cbd5e1;
+      background-color: #ffffff;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    .container {
+      max-width: 1400px;
+      margin: 1.5rem auto;
+      padding: 0 1rem;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.5rem;
+    }
+    @media (max-width: 992px) {
+      .container {
+        grid-template-columns: 1fr;
+      }
+    }
+    .card {
+      background: #ffffff;
+      border-radius: 12px;
+      padding: 1.25rem;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+    }
+    .card-title {
+      font-size: 1.1rem;
+      font-weight: bold;
+      margin-bottom: 1rem;
+      color: #0f172a;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    #map {
+      height: 520px;
+      border-radius: 8px;
+      z-index: 1;
+    }
+    .stats-summary {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    .stat-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 1rem;
+      text-align: center;
+    }
+    .stat-box .label {
+      font-size: 0.85rem;
+      color: #64748b;
+      margin-bottom: 0.25rem;
+    }
+    .stat-box .val {
+      font-size: 1.4rem;
+      font-weight: bold;
+      color: #0f172a;
+    }
+    .badge {
+      padding: 0.25rem 0.6rem;
+      border-radius: 12px;
+      font-size: 0.8rem;
+      color: white;
+      font-weight: bold;
+    }
+    .badge-safe { background-color: #22c55e; }
+    .badge-caution { background-color: #eab308; }
+    .badge-warning { background-color: #f97316; }
+    .badge-danger { background-color: #ef4444; }
+
+    .legend {
+      display: flex;
+      gap: 1rem;
+      font-size: 0.85rem;
+      color: #64748b;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 0.3rem;
+    }
+    .color-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+    }
+    .chart-container {
+      position: relative;
+      height: 240px;
+      margin-bottom: 1rem;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>🤒 전국 감기·독감 유행 지도 및 통계</h1>
+    <div class="filter-group">
+      <label for="yearSelect" style="font-size: 0.9rem;">조회 연도:</label>
+      <select id="yearSelect" onchange="updateDashboard()">
+        <option value="2026" selected>2026년 (최신)</option>
+        <option value="2025">2025년</option>
+        <option value="2024">2024년</option>
+        <option value="2023">2023년</option>
+        <option value="2022">2022년</option>
+      </select>
+    </div>
+  </header>
+
+  <div class="container">
+    <!-- 왼쪽: 지도 영역 -->
+    <div class="card">
+      <div class="card-title">
+        <span>📍 지역별 유행 현황 지도</span>
+        <div class="legend">
+          <div class="legend-item"><div class="color-dot" style="background:#22c55e;"></div>안전</div>
+          <div class="legend-item"><div class="color-dot" style="background:#eab308;"></div>주의</div>
+          <div class="legend-item"><div class="color-dot" style="background:#f97316;"></div>경고</div>
+          <div class="legend-item"><div class="color-dot" style="background:#ef4444;"></div>위험</div>
+        </div>
+      </div>
+      <div id="map"></div>
+    </div>
+
+    <!-- 오른쪽: 통계 및 그래프 영역 -->
+    <div>
+      <!-- 요약 정보 카드 -->
+      <div class="stats-summary">
+        <div class="stat-box">
+          <div class="label">전국 평균 의사환자수</div>
+          <div class="val" id="avgValue">0.0명</div>
+          <span style="font-size:0.75rem; color:#64748b;">(외래환자 1,000명당)</span>
+        </div>
+        <div class="stat-box">
+          <div class="label">최고 유행 지역</div>
+          <div class="val" id="maxRegion">-</div>
+        </div>
+        <div class="stat-box">
+          <div class="label">전국 평균 위험도</div>
+          <div class="val" id="overallStatus">-</div>
+        </div>
+      </div>
+
+      <!-- 월별 추이 그래프 -->
+      <div class="card" style="margin-bottom: 1.5rem;">
+        <div class="card-title">📈 월별 독감 유행 추이 (전국 평균)</div>
+        <div class="chart-container">
+          <canvas id="lineChart"></canvas>
+        </div>
+      </div>
+
+      <!-- 지역별 비교 그래프 -->
+      <div class="card">
+        <div class="card-title">📊 주요 시·도별 유행 지수 비교</div>
+        <div class="chart-container">
+          <canvas id="barChart"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // 지역 데이터 및 좌표 정보
+    const regionCoords = {
+      '서울': [37.5665, 126.9780],
+      '경기': [37.4138, 127.5183],
+      '인천': [37.4563, 126.7052],
+      '강원': [37.8228, 128.1555],
+      '충북': [36.6357, 127.4912],
+      '충남': [36.5184, 126.8000],
+      '대전': [36.3504, 127.3845],
+      '경북': [36.5760, 128.5056],
+      '경남': [35.2383, 128.6922],
+      '대구': [35.8714, 128.6014],
+      '울산': [35.5384, 129.3114],
+      '부산': [35.1796, 129.0756],
+      '전북': [35.7175, 127.1530],
+      '전남': [34.8161, 126.4629],
+      '광주': [35.1595, 126.8526],
+      '제주': [33.4996, 126.5312]
+    };
+
+    // 연도별 시뮬레이션 보건 데이터 (의사환자분율: 1000명당 환자수)
+    const fluData = {
+      '2026': {
+        regions: { '서울': 32.4, '경기': 28.1, '인천': 25.4, '강원': 18.2, '충북': 15.6, '충남': 21.0, '대전': 22.8, '경북': 14.5, '경남': 19.3, '대구': 38.6, '울산': 20.1, '부산': 31.0, '전북': 12.4, '전남': 11.2, '광주': 16.8, '제주': 9.5 },
+        monthly: [42.1, 35.6, 24.2, 12.5, 8.4, 4.2, 3.1, 2.8, 5.6, 14.2, 28.9, 48.3]
+      },
+      '2025': {
+        regions: { '서울': 24.5, '경기': 22.0, '인천': 19.8, '강원': 12.1, '충북': 11.4, '충남': 14.2, '대전': 16.0, '경북': 10.2, '경남': 13.5, '대구': 28.4, '울산': 15.2, '부산': 22.1, '전북': 9.8, '전남': 8.5, '광주': 12.0, '제주': 7.2 },
+        monthly: [31.2, 26.4, 18.0, 9.1, 5.2, 3.0, 2.1, 2.0, 4.1, 10.5, 20.4, 35.8]
+      },
+      '2024': {
+        regions: { '서울': 18.2, '경기': 16.5, '인천': 14.1, '강원': 9.5, '충북': 8.2, '충남': 10.1, '대전': 12.4, '경북': 7.8, '경남': 9.9, '대구': 21.0, '울산': 11.3, '부산': 16.8, '전북': 7.1, '전남': 6.0, '광주': 9.1, '제주': 5.4 },
+        monthly: [22.4, 19.1, 12.8, 6.5, 4.0, 2.2, 1.8, 1.5, 3.0, 7.8, 15.1, 25.2]
+      },
+      '2023': {
+        regions: { '서울': 45.2, '경기': 41.0, '인천': 38.5, '강원': 22.1, '충북': 20.4, '충남': 28.9, '대전': 31.2, '경북': 19.8, '경남': 25.4, '대구': 52.1, '울산': 29.0, '부산': 43.6, '전북': 16.2, '전남': 14.5, '광주': 22.0, '제주': 12.8 },
+        monthly: [58.2, 49.0, 32.1, 18.4, 11.2, 6.0, 4.5, 4.1, 8.2, 22.1, 41.0, 62.5]
+      },
+      '2022': {
+        regions: { '서울': 8.5, '경기': 7.2, '인천': 6.8, '강원': 4.1, '충북': 3.9, '충남': 5.0, '대전': 5.8, '경북': 3.2, '경남': 4.5, '대구': 9.8, '울산': 5.1, '부산': 7.9, '전북': 3.0, '전남': 2.8, '광주': 4.2, '제주': 2.1 },
+        monthly: [10.2, 8.5, 5.8, 3.1, 2.0, 1.2, 1.0, 0.9, 1.5, 3.8, 7.2, 11.8]
+      }
+    };
+
+    let map, markersLayer;
+    let lineChart, barChart;
+
+    // 위험도 및 색상 결정 함수
+    function getStatusInfo(val) {
+      if (val >= 35) return { text: '위험', color: '#ef4444', class: 'badge-danger' };
+      if (val >= 25) return { text: '경고', color: '#f97316', class: 'badge-warning' };
+      if (val >= 15) return { text: '주의', color: '#eab308', class: 'badge-caution' };
+      return { text: '안전', color: '#22c55e', class: 'badge-safe' };
+    }
+
+    // 지도 초기화
+    function initMap() {
+      map = L.map('map').setView([36.2, 127.8], 7);
+      
+      // OpenStreetMap 타일 레이어
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors'
+      }).addTo(map);
+
+      markersLayer = L.layerGroup().addTo(map);
+    }
+
+    // 차트 초기화
+    function initCharts() {
+      const ctxLine = document.getElementById('lineChart').getContext('2d');
+      lineChart = new Chart(ctxLine, {
+        type: 'line',
+        data: {
+          labels: ['1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월', '9월', '10월', '11월', '12월'],
+          datasets: [{
+            label: '의사환자분율 (천명당 환자수)',
+            data: [],
+            borderColor: '#0070f3',
+            backgroundColor: 'rgba(0, 112, 243, 0.1)',
+            fill: true,
+            tension: 0.3
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } }
+        }
+      });
+
+      const ctxBar = document.getElementById('barChart').getContext('2d');
+      barChart = new Chart(ctxBar, {
+        type: 'bar',
+        data: {
+          labels: [],
+          datasets: [{
+            label: '유행 지수',
+            data: [],
+            backgroundColor: []
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } }
+        }
+      });
+    }
+
+    // 화면 전체 대시보드 업데이트
+    function updateDashboard() {
+      const year = document.getElementById('yearSelect').value;
+      const currentData = fluData[year];
+      
+      // 1. 지도 마커 업데이트
+      markersLayer.clearLayers();
+      let totalVal = 0;
+      let maxRegionName = '';
+      let maxVal = -1;
+
+      const regionNames = Object.keys(currentData.regions);
+      const regionValues = [];
+      const barColors = [];
+
+      regionNames.forEach(name => {
+        const val = currentData.regions[name];
+        totalVal += val;
+        
+        if (val > maxVal) {
+          maxVal = val;
+          maxRegionName = name;
+        }
+
+        const status = getStatusInfo(val);
+        regionValues.push(val);
+        barColors.push(status.color);
+
+        const coords = regionCoords[name];
+        if (coords) {
+          const circle = L.circleMarker(coords, {
+            radius: Math.max(12, val * 0.6),
+            fillColor: status.color,
+            color: '#ffffff',
+            weight: 2,
+            opacity: 1,
+            fillOpacity: 0.8
+          });
+
+          circle.bindPopup(`
+            <div style="text-align:center;">
+              <h3 style="margin-bottom:4px;">${name}</h3>
+              <p>의사환자수: <b>${val}명</b> / 1천명</p>
+              <p style="margin-top:6px;"><span class="badge ${status.class}">${status.text}</span></p>
+            </div>
+          `);
+
+          markersLayer.addLayer(circle);
+        }
+      });
+
+      // 2. 통계 요약 카드 업데이트
+      const avgVal = (totalVal / regionNames.length).toFixed(1);
+      document.getElementById('avgValue').innerText = `${avgVal}명`;
+      document.getElementById('maxRegion').innerText = `${maxRegionName} (${maxVal}명)`;
+      
+      const overallStatusInfo = getStatusInfo(avgVal);
+      document.getElementById('overallStatus').innerHTML = `<span class="badge ${overallStatusInfo.class}">${overallStatusInfo.text}</span>`;
+
+      // 3. 그래프 업데이트
+      lineChart.data.datasets[0].data = currentData.monthly;
+      lineChart.update();
+
+      barChart.data.labels = regionNames;
+      barChart.data.datasets[0].data = regionValues;
+      barChart.data.datasets[0].backgroundColor = barColors;
+      barChart.update();
+    }
+
+    // 최초 실행
+    window.onload = () => {
+      initMap();
+      initCharts();
+      updateDashboard();
+    };
+  </script>
+</body>
+</html>
